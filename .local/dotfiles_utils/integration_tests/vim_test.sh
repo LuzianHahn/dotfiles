@@ -20,6 +20,14 @@
 # captures its output, and reports PASS/FAIL individually with the captured
 # details. A check that dies unexpectedly is reported by an ERR trap with
 # file/line context. The script NEVER exits silently.
+#
+# Cascade-skip: the slow checks each launch a real `vim` under a long hard
+# timeout (VIM_TEST_VIM_TIMEOUT). On a machine whose vim build cannot boot
+# this setup (e.g. missing +python3), that launch HANGS until the timeout,
+# so a broken environment costs one full timeout PER check. The cheap
+# environment checks therefore set preconditions, and a functional check
+# whose preconditions already failed is reported as SKIP with that reason.
+# Healthy machines run all checks; nothing is skipped there.
 
 set -Eeuo pipefail
 
@@ -59,8 +67,24 @@ WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/vim_test.XXXXXX")"
 
 PASS=0
 FAIL=0
+SKIP=0
 FAILED_CHECKS=()
 CURRENT_CHECK="(script startup)"
+# Cascade-skip preconditions, set by the environment checks above. Each holds
+# the reason a slow functional check would be pointless to launch:
+#   VIM_BOOT_REASON  - the vim BUILD cannot boot this setup (missing required
+#                      compile-time feature), so every check that spawns a
+#                      full vimrc-loaded vim would hang until its timeout.
+#                      Empty (or a missing vim binary) leaves it unset.
+#   NODE_REASON      - node is unavailable, so coc.nvim (and hence the LSP
+#                      canary) cannot start its server.
+#   COCC_BUILD_REASON- coc.nvim is not compiled, so the LSP canary cannot run.
+# `run_check` consults these before launching a check: a functional check is
+# SKIPped when VIM_BOOT_REASON is set, and the LSP canary additionally when
+# NODE_REASON or COCC_BUILD_REASON is set.
+VIM_BOOT_REASON=""
+NODE_REASON=""
+COCC_BUILD_REASON=""
 
 RED=$'\033[0;31m'; GREEN=$'\033[0;32m'; YELLOW=$'\033[1;33m'
 CYAN=$'\033[0;36m'; NC=$'\033[0m'
@@ -91,6 +115,13 @@ fail() {
     FAIL=$((FAIL + 1))
     FAILED_CHECKS+=("$CURRENT_CHECK")
 }
+skip() {
+    SKIP=$((SKIP + 1))
+    local why="${1:-}"
+    printf '%s[SKIP ]%s %s' "$YELLOW" "$NC" "$CURRENT_CHECK"
+    [ -n "$why" ] && printf ' (skipped: %s)' "$why"
+    printf '\n'
+}
 
 # Strip ANSI escape codes and carriage returns for readable diagnostics.
 sanitize() {
@@ -105,6 +136,28 @@ sanitize() {
 run_check() {
     local name="$1" fn="$2"
     CURRENT_CHECK="$name"
+    # Cascade-skip: the functional checks each launch a real `vim`. On a
+    # machine that cannot boot this setup, that launch hangs until
+    # VIM_TEST_VIM_TIMEOUT, so when an earlier (cheap) check already proved the
+    # boot is impossible, do not launch it — report the reason instead. The
+    # cheap environment checks (check_git, check_node, check_plugin_dirs,
+    # check_coc_build, check_lsp_tools, check_search_tools) are ALWAYS run so
+    # one pass still shows the full damage and can set further preconditions.
+    local skip_reason=""
+    case "$fn" in
+        check_vimrc_startup|check_plugin_commands|check_commentary_functional \
+        |check_fugitive_functional|check_lsp_jedi|check_basic_ops)
+            [ -n "$VIM_BOOT_REASON" ] && skip_reason="$VIM_BOOT_REASON"
+            ;;
+    esac
+    if [ "$fn" = "check_lsp_jedi" ]; then
+        [ -n "$NODE_REASON" ] && skip_reason="${skip_reason:+$skip_reason; }$NODE_REASON"
+        [ -n "$COCC_BUILD_REASON" ] && skip_reason="${skip_reason:+$skip_reason; }$COCC_BUILD_REASON"
+    fi
+    if [ -n "$skip_reason" ]; then
+        skip "$skip_reason"
+        return 0
+    fi
     printf '%s[ RUN ]%s %s\n' "$CYAN" "$NC" "$name"
     local out="$WORK_DIR/checked_output"
     local rc=0
@@ -201,19 +254,30 @@ check_vim() {
     major="${ver%%.*}"
     if [ "$major" -lt 9 ]; then
         echo "vim $ver is too old; this setup requires vim >= 9.0 (coc.nvim guard)"
+        # A too-old build can hang booting the coc machinery, just like a
+        # feature-stripped one; cascade-skip the functional checks.
+        VIM_BOOT_REASON="vim $ver predates the 9.0 this setup requires"
         return 1
     fi
     echo "vim $ver"
 
     FEATURES="$(vim --version | grep -oE '\+(python3|channel|job|timers|javascript|clipboard)' | sort -u)"
 
-    local f missing=0
+    local f missing=0 missing_list=""
     for f in python3 channel job timers; do
         if ! printf '%s\n' "$FEATURES" | grep -qx "+$f"; then
             echo "vim is missing required feature +$f (coc/LSP machinery breaks without it)"
             missing=1
+            missing_list="${missing_list:+$missing_list, }+$f"
         fi
     done
+    if [ "$missing" -eq 1 ]; then
+        # A build lacking these cannot boot this setup: coc's node-server
+        # channel machinery stalls, so any check that spawns a vimrc-loaded
+        # vim would hang until VIM_TEST_VIM_TIMEOUT. Skip those checks
+        # instead of paying one full timeout each.
+        VIM_BOOT_REASON="vim build lacks required feature(s)${missing_list}"
+    fi
     # Advisory features: absence is environment-specific (headless images
     # usually lack clipboard) and does not break the tested utilities.
     for f in javascript clipboard; do
@@ -246,8 +310,9 @@ check_node() {
         fi
     fi
     if [ -z "$node_version" ]; then
-        echo "node is not available via nvm (\`nvm current\` -> none) or PATH"
+        echo "node is not available via nvm (nvm current -> none) or PATH"
         echo "(required by coc.nvim; extra_installer.sh normally provides it via nvm + symlinks in ~/.local/bin)"
+        NODE_REASON="node unavailable (coc.nvim cannot start its server)"
         return 1
     fi
     echo "node $node_version"
@@ -284,6 +349,7 @@ check_coc_build() {
     if [ ! -f "$f" ]; then
         echo "coc.nvim is not compiled: $f is missing"
         echo "(run 'cd ~/.vim/pack/neoclide/opt/coc.nvim && npm ci' or re-run extra_installer.sh)"
+        COCC_BUILD_REASON="coc.nvim is not compiled"
         return 1
     fi
     echo "coc.nvim build artifact present"
@@ -792,8 +858,10 @@ run_checks() {
     echo "============================================================"
 
     # Order: cheap environment checks first (loud, fast), then the functional
-    # checks. Every check runs even if earlier ones failed, so one run shows
-    # the full damage.
+    # checks. Checks run even if others failed, so one run shows the full
+    # damage — EXCEPT a functional check whose preconditions a prior check
+    # proved broken: launching it would only hang until its timeout, so it is
+    # cascade-SKIPPED with the reason (see run_check).
     run_check "vim >= 9.0 with required features" check_vim
     run_check "git binary available"               check_git
     run_check "node available (coc.nvim runtime)"  check_node
@@ -809,7 +877,9 @@ run_checks() {
     run_check "basic editor operations"            check_basic_ops
 
     echo "============================================================"
-    echo " RESULT: ${PASS} passed, ${FAIL} failed"
+    local skip_note=""
+    [ "$SKIP" -gt 0 ] && skip_note=", ${SKIP} skipped (cascade — see inline reasons; the env check above explains the cause)"
+    echo " RESULT: ${PASS} passed, ${FAIL} failed${skip_note}"
     if [ "$FAIL" -gt 0 ]; then
         echo " failed checks:"
         local c
