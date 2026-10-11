@@ -1,5 +1,8 @@
 # Full-fidelity clean-room image for the dotfiles integration test.
 #
+# Lives in .local/dotfiles_utils/integration_tests/ (alongside vim_test.sh);
+# the docker build context is the repo root (see vim_test.sh REPO_ROOT).
+#
 # It reproduces a fresh Debian machine setup literally the way the README
 # tells a user to do it:
 #   1. apt packages the installers expect

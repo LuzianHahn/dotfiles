@@ -4,7 +4,8 @@
 #
 # Two modes:
 #   (default)  Docker clean-room: builds a full-fidelity image from
-#              integration/Dockerfile (which installs the published "debian"
+#              .local/dotfiles_utils/integration_tests/Dockerfile (which
+#              installs the published "debian"
 #              branch of this repo) and runs the checks inside a fresh
 #              container. This is what the scheduled CI job runs.
 #   --local    Runs the checks directly against the currently installed
@@ -27,7 +28,9 @@ set -Eeuo pipefail
 # ---------------------------------------------------------------------------
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+# Repo root is three levels up: integration_tests -> dotfiles_utils -> .local
+# -> repo root. (The docker build context must be the repo root.)
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 
 MODE="docker"
 VIMRC_PATH="${VIMRC_PATH:-${HOME}/.vimrc}"
@@ -40,7 +43,8 @@ VIM_TIMEOUT="${VIM_TEST_VIM_TIMEOUT:-240}"
 # this is intentionally generous.
 VIM_LSP_DEADLINE="${VIM_TEST_LSP_DEADLINE:-120}"
 # The clean-room image bakes coc-jedi's jedi-language-server venv at build time
-# (see integration/Dockerfile), so the python LSP canary pays no pip-install
+# (see Dockerfile, next to this script), so the python LSP canary pays no
+# pip-install
 # cost at test time. When the canary VERIFIES that pre-warm (venv present AND
 # its jls matches coc-jedi's pinned jlsVersion) it runs with this short
 # deadline. When the venv is missing or drifts (fresh `--local` machine, or an
@@ -876,7 +880,8 @@ usage() {
 Usage: ${0##*/} [--local] [--image NAME] [--no-build] [--vimrc PATH] [--help]
 
   (no mode flag)   Docker clean-room test (default): builds the image
-                   (integration/Dockerfile, installs the published "debian"
+                   (Dockerfile next to this script, installs the published
+                    "debian"
                    branch) and runs all checks inside a fresh container.
   --local          Run the checks against this machine's installed setup.
   --image NAME     Docker image to build/use (default: $IMAGE_NAME).

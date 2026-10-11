@@ -1,6 +1,7 @@
 # Scheduled integration test for the dotfiles vim setup.
 #
-# Builds the full-fidelity image (integration/Dockerfile) which installs the
+# Builds the full-fidelity image
+# (.local/dotfiles_utils/integration_tests/Dockerfile) which installs the
 # PUBLISHED "debian" branch of this repo exactly like a fresh machine would,
 # then runs the whole check matrix (including the functional jedi-LSP canary)
 # inside a fresh container.
@@ -52,4 +53,4 @@ jobs:
       - name: Build image and run integration test
         # Default mode of the script: docker build + run all checks inside
         # the fresh container. Exits non-zero if any check fails.
-        run: bash integration/vim_test.sh
+        run: bash .local/dotfiles_utils/integration_tests/vim_test.sh

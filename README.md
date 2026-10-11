@@ -31,12 +31,14 @@ dotfiles setup actually *works* — not just that the files are in place.
 # branch like a fresh machine would, and runs all checks inside a container.
 # This is also what the scheduled CI job runs.
 # Needs: docker
-bash integration/vim_test.sh
-# (reuse an already built image with: bash integration/vim_test.sh --no-build)
+bash .local/dotfiles_utils/integration_tests/vim_test.sh
+# (reuse an already built image with:
+#  bash .local/dotfiles_utils/integration_tests/vim_test.sh --no-build)
 
 # Local test: checks the currently installed setup of THIS machine
 # (your ~/.vimrc, ~/.vim, LSP servers, ...) — no docker needed.
-bash integration/vim_test.sh --local
+# On an installed machine this lives at ~/.local/dotfiles_utils/integration_tests/.
+bash ~/.local/dotfiles_utils/integration_tests/vim_test.sh --local
 ```
 
 Exit codes: `0` all checks passed, `1` one or more checks failed
@@ -61,7 +63,8 @@ What is checked (hard-fail on any miss):
 
 The LSP canary is the only check with a meaningful wait. It uses an adaptive
 deadline: when the CI image's pre-warmed jedi venv is verified at the pinned
-version (see `integration/Dockerfile`) it waits only ~30s
+version (see
+`.local/dotfiles_utils/integration_tests/Dockerfile`) it waits only ~30s
 (`VIM_TEST_LSP_PREHEATED_DEADLINE`), because no pip install is involved;
 otherwise it falls back to ~2 min (`VIM_TEST_LSP_DEADLINE`) so a genuinely
 cold first-run can't cause a flaky fail. In practice the pre-warmed path
