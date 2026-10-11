@@ -45,7 +45,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # --- the published dotfile installer (README: "How to configure a fresh system")
-RUN curl -fsSL https://raw.githubusercontent.com/LuzianHahn/dotfiles/debian/.local/installer/dotfile_installer.sh | bash
+# NOTE: the raw-URL path below must stay in lockstep with the committed
+# location (.local/dotfiles_utils/installer/); it reads the *published*
+# branch, so the clean-room image breaks if this is not updated on the move.
+RUN curl -fsSL https://raw.githubusercontent.com/LuzianHahn/dotfiles/debian/.local/dotfiles_utils/installer/dotfile_installer.sh | bash
 
 # --- the published extra installer (LSPs, language toolchains, node, fzf) ---
 # `bash -i` is required because the script sources ~/.bashrc for PATH updates.
@@ -53,7 +56,7 @@ RUN curl -fsSL https://raw.githubusercontent.com/LuzianHahn/dotfiles/debian/.loc
 # noise ("cannot set terminal process group", "no job control"). Run it under
 # `script` (util-linux, in the base image) which allocates a pty and yields
 # the same interactive behavior with clean logs.
-RUN script -qefc 'bash -i /root/.local/installer/extra_installer.sh' /dev/null
+RUN script -qefc 'bash -i /root/.local/dotfiles_utils/installer/extra_installer.sh' /dev/null
 
 # --- pre-warm the coc-jedi jedi-language-server venv -------------------------
 # coc-jedi lazily creates a Python "venv" holding a version-pinned

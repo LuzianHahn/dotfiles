@@ -8,17 +8,17 @@
 # Ensure that at least `curl` and `git` are installed
 # `vim` is recommended
 
-curl https://raw.githubusercontent.com/LuzianHahn/dotfiles/debian/.local/installer/dotfile_installer.sh | bash 
+curl https://raw.githubusercontent.com/LuzianHahn/dotfiles/debian/.local/dotfiles_utils/installer/dotfile_installer.sh | bash 
 # on work machines for alternative git authorship use
-curl https://raw.githubusercontent.com/LuzianHahn/dotfiles/debian/.local/installer/dotfile_installer.sh | AUTHOR=work bash
+curl https://raw.githubusercontent.com/LuzianHahn/dotfiles/debian/.local/dotfiles_utils/installer/dotfile_installer.sh | AUTHOR=work bash
 # e.g. on alpine systems, `bash` is not included. Use `sh` in this case.
-# curl https://raw.githubusercontent.com/LuzianHahn/dotfiles/debian/.local/installer/dotfile_installer.sh | sh
+# curl https://raw.githubusercontent.com/LuzianHahn/dotfiles/debian/.local/dotfiles_utils/installer/dotfile_installer.sh | sh
 
 # Quick-Setup for neat Extras like LSP-Servers and programming language setups
 # -i is necessary, as this scripts sources the ~/.bashrc file, which only works in interactive shells.
 # For extra-installations, `cc` is needed. (On Debian - build-essential)
 # Respective packages can also get obtained elsewise instead.
-bash -i $HOME/.local/installer/extra_installer.sh
+bash -i $HOME/.local/dotfiles_utils/installer/extra_installer.sh
 ```
 
 ## Integration Testing
@@ -80,7 +80,7 @@ the heavyweight end-to-end layer; it complements the lighter fast checks
 canary well before a fresh-machine install would.
 
 ## Setup of LSP-Servers
-> For a comprehensive script, see also `installer/extra_installer.sh`
+> For a comprehensive script, see also `.local/dotfiles_utils/installer/extra_installer.sh`
 
 Right now the vim setup here works with different Servers, which implement the LSP (Language Server Protocol).
 In order to receive features in vim like `OpenDocumentation` or `GoToDefinition`,
@@ -177,7 +177,7 @@ Finally to circumvent the problem of the global `uv`-virtualenv's binaries colli
     uv pip install pip jedi-language-server==0.41.1
   )
   ```
-* running `bash -i $HOME/.local/installer/extra_installer.sh` ends with `"cc is missing and is needed to compile packages via cargo locally."`.
+* running `bash -i $HOME/.local/dotfiles_utils/installer/extra_installer.sh` ends with `"cc is missing and is needed to compile packages via cargo locally."`.
   You can either install `cc` for your OS and rerun the `extra_installer.sh`-script or obtain the respective utilities e.g. via `apt` on Debian or via `brew` on MacOS.
 * Updating shallow submodules with `cfg submodule update --init --recursive --depth 1` fails with something like 
   ```
@@ -186,7 +186,7 @@ Finally to circumvent the problem of the global `uv`-virtualenv's binaries colli
   ```
   Syncing the submodules again should help via:
   ```bash
-  bash -i $HOME/.local/installer/install_latest_submodules.sh
+  bash -i $HOME/.local/dotfiles_utils/installer/install_latest_submodules.sh
   # Remember to push your changes afterwards manually AFTER verifying them!
   ```
 
