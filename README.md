@@ -59,10 +59,13 @@ What is checked (hard-fail on any miss):
 | **coc + jedi LSP canary** | a python file with a deliberate error produces real LSP diagnostics (proves the whole vim → coc RPC → coc-jedi → jedi-language-server chain) |
 | basic editor operations | settings from the vimrc apply and the editor does its job |
 
-The LSP canary is intentionally the slowest check: it waits up to ~2 min for
-diagnostics (`VIM_TEST_LSP_DEADLINE`) so a cold start can't cause a flaky
-fail. The CI image pre-warms the jedi venv (see `integration/Dockerfile`),
-so in practice this check finishes in seconds.
+The LSP canary is the only check with a meaningful wait. It uses an adaptive
+deadline: when the CI image's pre-warmed jedi venv is verified at the pinned
+version (see `integration/Dockerfile`) it waits only ~30s
+(`VIM_TEST_LSP_PREHEATED_DEADLINE`), because no pip install is involved;
+otherwise it falls back to ~2 min (`VIM_TEST_LSP_DEADLINE`) so a genuinely
+cold first-run can't cause a flaky fail. In practice the pre-warmed path
+finishes in a few seconds.
 
 The test never fails silently: every check announces itself before it runs,
 and a harness error reports the offending check with file/line context.

@@ -58,6 +58,9 @@ RUN script -qefc 'bash -i /root/.local/installer/extra_installer.sh' /dev/null
 # happened *during* the test, the LSP canary would have to wait on a network
 # pip install (flaky / slow in CI). So we do it here at build time, at exactly
 # the path and version coc-jedi expects, and make the canary reuse it.
+# vim_test.sh verifies this pre-warm at test start (venv present + its jls
+# equals the pinned jlsVersion) and, when it matches, runs the canary with a
+# short deadline instead of the 120s self-heal budget.
 #
 #   - path:  $HOME/.config/coc/extensions/node_modules/coc-jedi/.venv
 #            (coc's dataHome extensions folder; coc-jedi's JLS_VENV='.venv')

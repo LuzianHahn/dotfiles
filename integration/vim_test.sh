@@ -39,6 +39,15 @@ VIM_TIMEOUT="${VIM_TEST_VIM_TIMEOUT:-240}"
 # build its jedi-language-server venv (a pip install) on first activation, so
 # this is intentionally generous.
 VIM_LSP_DEADLINE="${VIM_TEST_LSP_DEADLINE:-120}"
+# The clean-room image bakes coc-jedi's jedi-language-server venv at build time
+# (see integration/Dockerfile), so the python LSP canary pays no pip-install
+# cost at test time. When the canary VERIFIES that pre-warm (venv present AND
+# its jls matches coc-jedi's pinned jlsVersion) it runs with this short
+# deadline. When the venv is missing or drifts (fresh `--local` machine, or an
+# upstream-pin move) it falls back to VIM_LSP_DEADLINE so coc-jedi's own lazy
+# venv self-heal (a runtime pip install) still has room. 30s is ~7x the ~3.2s
+# wall the canary measured on a cold, 2-core, zero-extra-extension CI runner.
+VIM_LSP_PREHEATED_DEADLINE="${VIM_TEST_LSP_PREHEATED_DEADLINE:-30}"
 IMAGE_NAME="${VIM_TEST_IMAGE:-dotfiles-vim-test:latest}"
 SKIP_BUILD=0
 
@@ -659,11 +668,37 @@ endfunction
 call VT_Lsp()
 execute 'qa!'
 EOF
-    export VT_FILE="$f" VIM_MARKER="$WORK_DIR/lsp.marker"
+    # Decide the canary's deadline. The clean-room image bakes coc-jedi's
+    # jedi-language-server venv at build time, so in docker mode the canary
+    # pays no pip-install cost — verified here by confirming the venv exists
+    # AND its jls matches coc-jedi's pinned jlsVersion (a drifted pin would
+    # otherwise make coc-jedi rebuild at runtime). When that pre-warm is
+    # ABSENT (fresh `--local` machine, or upstream moved the pin) we keep the
+    # full deadline so coc-jedi's own lazy self-heal (a runtime pip install)
+    # still has room: that is a supported path the suite exercises on purpose.
+    # Override is scoped to this check (restored below) so the value cannot
+    # leak into any later vim invocation.
+    # The env var is read by the child vim at spawn, so restore the global
+    # right after vim_batch returns to keep this override scoped to the call.
+    local saved_deadline="$VIM_LSP_DEADLINE"
+    local ext_dir="$HOME/.config/coc/extensions/node_modules/coc-jedi"
+    local jls_bin="$ext_dir/.venv/bin/jedi-language-server"
+    local pinned actual
+    pinned="$(grep -oE '"jlsVersion"[[:space:]]*:[[:space:]]*"[^"]+"' "$ext_dir/package.json" 2>/dev/null | grep -oE '[0-9][0-9.]*' | head -n1)"
+    if [ -x "$jls_bin" ] && [ -n "$pinned" ]; then
+        actual="$("$jls_bin" --version 2>/dev/null | grep -oE '[0-9][0-9.]*' | head -n1)"
+        if [ "$pinned" = "$actual" ]; then
+            VIM_LSP_DEADLINE="$VIM_LSP_PREHEATED_DEADLINE"
+            echo "preheated coc-jedi venv verified (jls $actual); canary deadline ${VIM_LSP_PREHEATED_DEADLINE}s"
+        fi
+    fi
+    local effective_deadline="$VIM_LSP_DEADLINE"
+    export VIM_LSP_DEADLINE VT_FILE="$f" VIM_MARKER="$WORK_DIR/lsp.marker"
     local rc=0
     vim_batch "${VIM_SRC_BASE[@]}" -c "source ${HOME}/.vimrc" -c "source ${script}" || rc=$?
+    VIM_LSP_DEADLINE="$saved_deadline"
     [ "$rc" -eq 124 ] && {
-        echo "LSP canary TIMED OUT at the vim level after ${VIM_TIMEOUT}s (inner deadline is ${VIM_LSP_DEADLINE}s; something hung)"
+        echo "LSP canary TIMED OUT at the vim level after ${VIM_TIMEOUT}s (inner deadline is ${effective_deadline}s; something hung)"
         show_vim_err "$VIM_BATCH_ERR"
         return 1
     }
@@ -852,7 +887,13 @@ Environment:
   VIM_TEST_VIM_TIMEOUT    per-vim-invocation hard timeout in seconds (default 240)
   VIM_TEST_LSP_DEADLINE   inner deadline (seconds) for the LSP canary to wait
                           for diagnostics before declaring the chain broken
-                          (default 120)
+                          (default 120); used when coc-jedi's venv is NOT
+                          preheated, so its runtime self-heal has room
+  VIM_TEST_LSP_PREHEATED_DEADLINE
+                          inner deadline (seconds) used instead when the canary
+                          verifies coc-jedi's venv is already preheated at the
+                          pinned jls version (default 30); no pip-install cost
+                          in that case, so a short deadline keeps it fast
 
 See README.md ("Integration Testing") for the check matrix.
 EOF
