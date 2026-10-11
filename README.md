@@ -43,20 +43,34 @@ bash ~/.local/dotfiles_utils/integration_tests/vim_test.sh --local
 
 Exit codes: `0` all checks passed, `1` one or more checks failed
 (the failing check names are listed), `2` environment error (docker or
-vim missing). Skipped checks are counted separately and do not affect the
-exit code — they are cascade-skips, not environment faults (see below).
+vim missing), `130` interrupted by the user (Ctrl-C). Skipped checks are
+counted separately and do not affect the exit code — they are
+cascade-skips, not environment faults (see below).
 
-Cascade-skip (fast fail): the functional checks each launch a real `vim`.
-On a machine that cannot boot this setup — most commonly a `vim` build
+Cascade-skip (fast fail): the functional checks each launch a real `vim`
+under a per-invocation timeout (`VIM_TEST_VIM_TIMEOUT`, default 240s).
+When a machine cannot boot this setup — most commonly a `vim` build
 missing `+python3`/`+channel`/`+job`/`+timers`, which stalls coc's node
-server — that launch would hang until its per-invocation timeout
-(`VIM_TEST_VIM_TIMEOUT`, default 240s), so a broken environment would cost
-one full timeout *per* functional check (≈20 min for seven launches). The
-cheap checks run first and set preconditions; once one proves the vim build
-(or node, or the coc build) cannot run, the affected functional checks are
-reported as `[SKIP]` with the reason instead of being launched. The cheap
-checks always run, so a single pass still reports every real failure. A
-healthy machine runs all 13 checks and skips nothing.
+server — each such launch would hang out that full timeout, so a broken
+environment could cost one timeout *per* check (~28 min for seven
+launches). The cheapest possible signal is therefore trusted early:
+
+- if the `vim >= 9.0 + required features` check finds a stripped build (or
+  node / the coc build is missing), the affected launch checks are
+  reported as `[SKIP]` with the reason; and
+- if the *first* launch check times out, that is proof boot hangs, and the
+  remaining launch checks are `[SKIP]`ped too — so a broken environment
+  costs ~1 timeout, not 7.
+
+The cheap environment checks always run, so a single pass still reports
+every real failure; a healthy machine runs all 13 checks and skips nothing.
+A fast *error* (non-timeout) failure never triggers skips — every check
+still runs and reports its own output.
+
+Ctrl-C works mid-run: each check's `vim` runs in its own process group and
+the harness waits for it such that SIGINT is not swallowed, so an
+interrupt cancels the in-flight hang in ~1 second (exit 130) instead of
+only after the full timeout.
 
 What is checked (hard-fail on any miss):
 

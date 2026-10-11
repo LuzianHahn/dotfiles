@@ -110,6 +110,63 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Stop the in-flight vim launch, if any. With setsid the launch is its own
+# process group, so one signal cancels timeout + vim + the node/LSP jobs vim
+# spawned. Without setsid (minimal images) we walk /proc for the subtree —
+# no ps/pkill/gawk dependency (a plain 'vim + curl + git' sandbox has none).
+_stop_vim_launch() {
+    [ -n "${VIM_BATCH_PID:-}" ] || return 0
+    if [ "${VIM_BATCH_SETSID:-0}" -eq 1 ]; then
+        kill -KILL -- "-$VIM_BATCH_PID" 2>/dev/null || true
+        return 0
+    fi
+    local rootpid="$VIM_BATCH_PID"
+    local ppid n num changed=1
+    local known=" $rootpid "
+    [ -d /proc ] || { kill -KILL "$rootpid" 2>/dev/null || true; return 0; }
+    # /proc/<pid>/stat is 'pid (comm) state ppid ...'. comm may contain
+    # spaces and parentheses, so take the LAST ') ' and count fields to the
+    # ppid (the first field after the one-letter state, e.g. 'S' or 'R').
+    local stat
+    while [ "$changed" -eq 1 ]; do
+        changed=0
+        for n in /proc/[0-9]*; do
+            num="${n##*/}"
+            [ "$num" = "$rootpid" ] && continue
+            case "$known" in *" $num "*) continue ;; esac
+            stat=""
+            { IFS= read -r stat; } < "$n/stat" 2>/dev/null || continue
+            # After the LAST ') ': fields are [state] [ppid] ... . Pure
+            # parameter expansion — no sed (BRE '\)' is error-prone) or awk.
+            ppid="${stat##*') '}"
+            ppid="${ppid#* }"      # drop the one-letter state
+            ppid="${ppid%% *}"     # first field only
+            [[ "$ppid" =~ ^[0-9]+$ ]] || continue
+            case "$known" in
+                *" $ppid "*) known="$known$num "; changed=1 ;;
+            esac
+        done
+    done
+    local p
+    for p in $known; do
+        kill -KILL "$p" 2>/dev/null || true
+    done
+    return 0
+}
+
+on_int() {
+    # Ctrl-C during a run used to have NO effect: a bash waiting on a hung
+    # foreground `vim` swallows SIGINT until that child exits — i.e. only
+    # after the full VIM_TEST_VIM_TIMEOUT. vim_batch now launches the check
+    # in the background and sits in `wait` (a state in which bash DOES run
+    # its traps), so Ctrl-C promptly cancels the in-flight launch and exits.
+    # The EXIT trap still removes the work dir.
+    trap - INT
+    _stop_vim_launch
+    exit 130
+}
+trap on_int INT
+
 pass() { PASS=$((PASS + 1)); }
 fail() {
     FAIL=$((FAIL + 1))
@@ -230,12 +287,64 @@ VIM_SRC_BASE=(-u NONE -N --not-a-term -c 'let g:copilot_enabled=0')
 
 VIM_BATCH_RC=0
 VIM_BATCH_ERR=""
+VIM_BATCH_PID=""
+VIM_BATCH_SETSID=0
+# Use setsid when present so a hung launch is a whole process group and can be
+# cancelled (Ctrl-C / SIGKILL) as one. Not everyone has it (busybox, alpine):
+# _stop_vim_launch has a /proc-based subtree fallback for that case.
+SETSID_AVAILABLE=0
+if command -v setsid >/dev/null 2>&1; then
+    SETSID_AVAILABLE=1
+fi
 vim_batch() {
     VIM_BATCH_RC=0
+    VIM_BATCH_SETSID=0
     VIM_BATCH_ERR="$WORK_DIR/vim_batch.err"
     : > "$VIM_BATCH_ERR"
-    timeout -k 5 "$VIM_TIMEOUT" vim "$@" 2> "$VIM_BATCH_ERR"
+    if [ "${SETSID_AVAILABLE:-0}" -eq 1 ]; then
+        # Own session + group: one signal reaches timeout, vim, and any
+        # node/LSP server jobs vim spawned during boot.
+        setsid timeout -k 5 "$VIM_TIMEOUT" vim "$@" 2> "$VIM_BATCH_ERR" &
+        VIM_BATCH_PID=$!
+        VIM_BATCH_SETSID=1
+    else
+        timeout -k 5 "$VIM_TIMEOUT" vim "$@" 2> "$VIM_BATCH_ERR" &
+        VIM_BATCH_PID=$!
+    fi
+    # Wait for THAT job (not 'wait' with no args): an external SIGINT to us
+    # cannot be delivered while we are waiting on a foreground child, but it
+    # IS delivered while blocked in `wait <pid>`, so the on_int trap runs and
+    # promptly kills the launch instead of idling out the full timeout.
+    wait "$VIM_BATCH_PID"
     VIM_BATCH_RC=$?
+    # `wait` would return 128+N if *we* were signalled (SIGINT), but on_int
+    # handles that and exits before returning here — so this is the child's
+    # real exit status.
+    VIM_BATCH_PID=""
+    if [ "$VIM_BATCH_RC" -eq 137 ]; then
+        # 124 = timed out; 137 = the child ignored TERM and was SIGKILLed by
+        # --kill-after (observed: a booting vim stuck on coc's node server
+        # shows "Killed", not "timed out"). Both mean the hard timeout
+        # elapsed, so checks keep testing VIM_BATCH_RC -eq 124.
+        VIM_BATCH_RC=124
+    fi
+    case "$VIM_BATCH_RC" in
+        124)
+            # This check proved a vim launch of the installed setup HANGS:
+            # every later launch check would burn the same full timeout, so
+            # record the fact and let run_check cascade-skip the rest. The
+            # check that timed out still reports the hang in full.
+            VIM_BOOT_REASON="a vim launch of the installed setup timed out at ${VIM_TIMEOUT}s (boot hang); remaining launch checks skipped"
+            ;;
+        *)
+            # The launch ended without hanging: it passed or failed fast. Do
+            # not let an earlier reason linger past a launch that returned.
+            VIM_BOOT_REASON=""
+            ;;
+    esac
+    # Return the child's (normalized) status; every caller guards with
+    # `|| rc=$?` and reads VIM_BATCH_RC, so this can not trip set -e itself.
+    return "$VIM_BATCH_RC"
 }
 
 # ---------------------------------------------------------------------------
