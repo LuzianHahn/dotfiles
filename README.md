@@ -72,6 +72,14 @@ the harness waits for it such that SIGINT is not swallowed, so an
 interrupt cancels the in-flight hang in ~1 second (exit 130) instead of
 only after the full timeout.
 
+Output is clean: each check judges pass/fail from a marker file that the
+vim script writes (plus vim's stderr on failure), so vim's own stdout is
+discarded at the launch. `vim --not-a-term` would otherwise draw screen
+redraws — cursor addressing, `~` filler, and full clear-screen sequences
+when a real `TERM` like xterm-256color is visible (`docker run` passes the
+host's environment through) — which used to flash your terminal and wipe
+its scrollback, making the results unscrollable.
+
 What is checked (hard-fail on any miss):
 
 | Check | What it proves |

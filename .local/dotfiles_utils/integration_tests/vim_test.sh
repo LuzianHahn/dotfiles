@@ -280,7 +280,9 @@ show_vim_err() {
 #   -u NONE  : no default/system rc; results depend only on OUR config
 #   -N       : no compatibility shims (plugins like fugitive parse differently
 #              in compatible mode)
-#   --not-a-term : batch mode, stdout/stderr still emitted
+#   --not-a-term : batch mode; stdout is discarded by vim_batch (vim would
+#              still draw screen redraws into it) but stderr is kept for
+#              failure diagnostics
 #   +copilot off before the vimrc is sourced so no check ever hits GitHub.
 # Kept as an array — the -c argument contains spaces.
 VIM_SRC_BASE=(-u NONE -N --not-a-term -c 'let g:copilot_enabled=0')
@@ -301,14 +303,28 @@ vim_batch() {
     VIM_BATCH_SETSID=0
     VIM_BATCH_ERR="$WORK_DIR/vim_batch.err"
     : > "$VIM_BATCH_ERR"
+    # TERM=dumb and the stdout redirect are load-bearing, not cosmetic. The
+    # suite runs `vim` with --not-a-term, but vim still DRAWS to stdout on
+    # redraws (status line, ~ filler columns, form feeds, cursor addressing —
+    # and full ESC[H ESC[2J screen clears plus color spam when a real TERM
+    # like xterm-256color is visible, which `docker run` passes the host's
+    # environment through). That garbage lands on the caller's terminal: the
+    # TTY flashes on every check and its scrollback gets wiped, so a failing
+    # run leaves nothing to scroll back to. TERM=dumb makes vim emit plain
+    # text only; the >/dev/null throwaway makes it moot entirely, which is
+    # safe because NOTHING in the checks reads vim's stdout — pass/fail is
+    # the marker file (writefile) and stderr is kept in $VIM_BATCH_ERR for
+    # the FAIL diagnostics.
     if [ "${SETSID_AVAILABLE:-0}" -eq 1 ]; then
         # Own session + group: one signal reaches timeout, vim, and any
         # node/LSP server jobs vim spawned during boot.
-        setsid timeout -k 5 "$VIM_TIMEOUT" vim "$@" 2> "$VIM_BATCH_ERR" &
+        setsid env TERM=dumb timeout -k 5 "$VIM_TIMEOUT" vim "$@" \
+            >/dev/null 2> "$VIM_BATCH_ERR" &
         VIM_BATCH_PID=$!
         VIM_BATCH_SETSID=1
     else
-        timeout -k 5 "$VIM_TIMEOUT" vim "$@" 2> "$VIM_BATCH_ERR" &
+        env TERM=dumb timeout -k 5 "$VIM_TIMEOUT" vim "$@" \
+            >/dev/null 2> "$VIM_BATCH_ERR" &
         VIM_BATCH_PID=$!
     fi
     # Wait for THAT job (not 'wait' with no args): an external SIGINT to us
