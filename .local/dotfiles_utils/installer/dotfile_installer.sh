@@ -6,7 +6,7 @@
     echo "Email: `git config --get user.email`"
     if [ "$AUTHOR" == "work" ]; then
       echo "\"work\" Authorship triggered. Setting up work account..."
-      ln -s $HOME/.local/installer/.gitconfig.work.inc $HOME/
+      ln -s $HOME/.local/dotfiles_utils/installer/.gitconfig.work.inc $HOME/
     else
       echo "Keeping original Authorship Metadata. If you want to change it, use:"
       echo "\"git config --global user.name\""

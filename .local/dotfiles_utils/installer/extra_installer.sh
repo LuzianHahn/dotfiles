@@ -29,9 +29,12 @@ if ! command -v rustup &> /dev/null;then
     curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
 fi
 # Install rust-analyzer as Rust LSP implementation. See also https://rust-analyzer.github.io/manual.html#rustup
-if ! rust-analyzer --version &> /dev/null;then  # default rust-analyzer installation comes sometimes broken. 
+# Rustup was just installed above, so ~/.cargo/bin is not on PATH yet and the
+# bare `rustup`/`rust-analyzer` lookups fail — use the binary paths directly
+# (the same way the cargo section below does).
+if ! $HOME/.cargo/bin/rust-analyzer --version &> /dev/null;then  # default rust-analyzer installation comes sometimes broken.
     echo "Installing rust-analyzer..."
-    rustup component add rust-analyzer
+    $HOME/.cargo/bin/rustup component add rust-analyzer
 fi
 
 install_coc_nvim_dependencies () {
@@ -41,7 +44,7 @@ install_coc_nvim_dependencies () {
         echo "No "nvm" found. Attempting to install..."
         curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash
         . "$HOME/.bashrc"
-        nvm install 22
+        nvm install 24
         ln -sf $(which node) $HOME/.local/bin
         ln -sf $(which npm) $HOME/.local/bin
         ln -sf $(which npx) $HOME/.local/bin
@@ -77,6 +80,13 @@ if [ ! -f $HOME/.vim/pack/junegunn/opt/fzf/install ];then
     exit 1
 else
     bash $HOME/.vim/pack/junegunn/opt/fzf/install --bin
+fi
+# The `--bin` installer downloads the fzf binary into the plugin directory and
+# would normally only expose it via ~/.fzf.bash, which a fresh install never
+# sources. Make `:Rg`/`:Files`/fzf.vim work out of the box by exposing the
+# binary on PATH, the same way the other installers expose their tools.
+if [ -x $HOME/.vim/pack/junegunn/opt/fzf/bin/fzf ];then
+    ln -sf $HOME/.vim/pack/junegunn/opt/fzf/bin/fzf $HOME/.local/bin
 fi
 # For some reason, it is not possible to properly get PATH pointing to ~/.cargo/bin via sourcing rc-files.
 # Hence we directly use now the binary-paths
