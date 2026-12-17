@@ -8,14 +8,16 @@ case $- in
     *) echo "call this installer via \"bash -i ${BASH_SOURCE[0]} ...\""; exit 1;;
 esac
 
+
+cfg="/usr/bin/git --git-dir=$HOME/.cfg/ --work-tree=$HOME"
 # abort if index has staged changes or working tree is dirty
-if ! cfg diff --quiet --exit-code --cached; then
+if ! $cfg diff --quiet --exit-code --cached; then
   echo "Aborting: \"dotfiles\" has staged changes. Commit or stash first."
   exit 2
 fi
 
 
-cfg submodule foreach --recursive '
+$cfg submodule foreach --recursive '
   git fetch --depth 1 origin || git fetch --unshallow || true;
   if git show-ref --verify --quiet refs/remotes/origin/main; then
     git checkout --detach origin/main;
@@ -37,8 +39,8 @@ vim -c "CocInstall -sync coc-json coc-yaml coc-jedi coc-rust-analyzer|q"
 bash $HOME/.vim/pack/junegunn/opt/fzf/install --bin
 
 
-cfg add $(cfg submodule foreach -q --recursive 'echo $sm_path')
-cfg commit -m "Sync submodules - $(date)"
+$cfg add $($cfg submodule foreach -q --recursive 'echo $sm_path')
+$cfg commit -m "Sync submodules - $(date)"
 
 echo "Sucessfully synced commits, but too scared to push"
 echo "Please verify the current state and push manually!"
